@@ -1,0 +1,24 @@
+{
+  "name": "id-grow-editorlabel",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Standalone DOM/SVG Label Editor for ID-Grow Worklist (Inventaris SN & Gelang Pasien)",
+  "scripts": {
+    "dev": "vite --port 5179",
+    "build": "vite build",
+    "preview": "vite preview --port 4179"
+  },
+  "dependencies": {
+    "jsbarcode": "^3.11.6",
+    "lucide-vue-next": "^0.577.0",
+    "qrcode": "^1.5.4",
+    "vue": "^3.5.30"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.2.1",
+    "@vitejs/plugin-vue": "^6.0.5",
+    "tailwindcss": "^4.2.1",
+    "vite": "^8.0.0"
+  }
+}
