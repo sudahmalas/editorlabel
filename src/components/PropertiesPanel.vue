@@ -889,7 +889,7 @@ const handleFileUpload = (event) => {
           />
         </div>
 
-        <div v-else-if="activeWidget.sources === 'variable'" class="space-y-1.5">
+        <div v-else class="space-y-1.5">
           <!-- Model Khusus Elemen (Opsional override dari Model Kanvas) -->
           <div>
             <span class="mb-0.5 block text-[9.5px] text-slate-400">Model Elemen</span>
@@ -913,26 +913,44 @@ const handleFileUpload = (event) => {
             @clear="emit('select-sample-record', activeWidget.variableSource, undefined)"
           />
 
-          <VariablePickerPopover
-            :model-value="activeWidget.variable || ''"
-            :fields="activeModelFields"
-            :loading="isActiveModelFieldsLoading"
-            :has-model="Boolean(effectiveWidgetModel)"
-            :model-label="effectiveWidgetModelLabel"
-            @select="selectVariableOption"
-            @clear="setWidgetField('variable', '')"
-          />
-        </div>
+          <template v-if="activeWidget.sources === 'variable'">
+            <VariablePickerPopover
+              :model-value="activeWidget.variable || ''"
+              :fields="activeModelFields"
+              :loading="isActiveModelFieldsLoading"
+              :has-model="Boolean(effectiveWidgetModel)"
+              :model-label="effectiveWidgetModelLabel"
+              @select="selectVariableOption"
+              @clear="setWidgetField('variable', '')"
+            />
+            <button
+              type="button"
+              class="flex w-full items-center justify-between rounded border border-dashed border-slate-200 bg-slate-50 px-2 py-1 text-[9.5px] font-medium text-sky-700 transition hover:border-sky-300 hover:bg-sky-50"
+              @click="setWidgetField('sources', 'custom')"
+            >
+              <span>Tulis rumus / logika kondisi</span>
+              <span>Tab Custom →</span>
+            </button>
+          </template>
 
-        <div v-else>
-          <input
-            type="text"
-            :value="activeWidget.variable"
-            placeholder="serial_number / asset.nama"
-            class="h-6 w-full rounded bg-slate-100 px-2 font-mono text-[10.5px] text-slate-800 focus:bg-white focus:ring-1 focus:ring-sky-500 focus:outline-none"
-            @input="(e) => setWidgetField('variable', e.target.value, false)"
-            @change="emit('commit-history')"
-          />
+          <template v-else>
+            <div>
+              <span class="mb-0.5 block text-[9.5px] text-slate-400">Ekspresi / Logika Kondisi</span>
+              <textarea
+                rows="2"
+                :value="activeWidget.variable"
+                placeholder='cth: qc_status == "lolos_qc" ? "LOLOS" : "TIDAK LOLOS"'
+                class="w-full rounded bg-slate-100 px-2 py-1 font-mono text-[10.5px] leading-snug text-slate-800 focus:bg-white focus:ring-1 focus:ring-sky-500 focus:outline-none"
+                @input="(e) => setWidgetField('variable', e.target.value, false)"
+                @change="emit('commit-history')"
+              />
+            </div>
+            <p class="rounded bg-slate-50 px-2 py-1 text-[9.5px] leading-relaxed text-slate-500">
+              Mendukung kondisi <code class="font-mono text-slate-700">field == "nilai" ? "A" : "B"</code>, operator
+              <code class="font-mono text-slate-700">!= &gt; &lt; &amp;&amp; ||</code>, dan fallback
+              <code class="font-mono text-slate-700">a || b</code>.
+            </p>
+          </template>
         </div>
 
         <!-- Variabel Formatting (Prefix / Separator / Suffix) -->

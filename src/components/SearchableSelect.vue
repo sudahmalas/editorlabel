@@ -17,6 +17,8 @@ const props = defineProps({
   minMenuWidth: { type: Number, default: 200 },
   maxMenuWidth: { type: Number, default: 320 },
   title: { type: String, default: '' },
+  allowCustom: { type: Boolean, default: false },
+  customPrefix: { type: String, default: 'Pakai' },
 })
 
 const emit = defineEmits(['update:modelValue', 'change'])
@@ -66,6 +68,23 @@ const filteredOptions = computed(() => {
       o.group.toLowerCase().includes(q) ||
       o.keywords.toLowerCase().includes(q) ||
       String(o.value).toLowerCase().includes(q),
+  )
+})
+
+const displayTriggerLabel = computed(() => {
+  if (selectedOption.value) return selectedOption.value.label
+  const cur = props.modelValue === null || props.modelValue === undefined ? '' : String(props.modelValue).trim()
+  if (props.allowCustom && cur !== '') return cur
+  return props.placeholder
+})
+
+const hasCustomCandidate = computed(() => {
+  if (!props.allowCustom) return false
+  const q = query.value.trim()
+  if (!q) return false
+  const qLower = q.toLowerCase()
+  return !normalizedOptions.value.some(
+    (o) => String(o.value).toLowerCase() === qLower || o.label.toLowerCase() === qLower,
   )
 })
 
@@ -196,7 +215,12 @@ const handleKeydown = (e) => {
   } else if (e.key === 'Enter') {
     e.preventDefault()
     const picked = filteredOptions.value[highlightedIdx.value]
-    if (picked) selectOption(picked)
+    if (picked) {
+      selectOption(picked)
+    } else if (hasCustomCandidate.value) {
+      const val = query.value.trim()
+      selectOption({ value: val, label: val })
+    }
   }
 }
 
@@ -259,9 +283,9 @@ onBeforeUnmount(() => {
   >
     <span
       class="min-w-0 flex-1 truncate"
-      :class="selectedOption && String(selectedOption.value) !== '' ? '' : 'text-slate-500'"
+      :class="(selectedOption && String(selectedOption.value) !== '') || (allowCustom && String(modelValue || '').trim() !== '') ? '' : 'text-slate-500'"
     >
-      {{ selectedOption ? selectedOption.label : placeholder }}
+      {{ displayTriggerLabel }}
     </span>
     <ChevronDown
       class="h-3 w-3 shrink-0 text-slate-400 transition-transform"
@@ -300,11 +324,21 @@ onBeforeUnmount(() => {
       <!-- Options List -->
       <div class="min-h-0 flex-1 overflow-y-auto py-1">
         <div
-          v-if="filteredOptions.length === 0"
+          v-if="filteredOptions.length === 0 && !hasCustomCandidate"
           class="px-3 py-4 text-center text-[11px] text-slate-400"
         >
           {{ emptyText }}
         </div>
+
+        <button
+          v-if="hasCustomCandidate"
+          type="button"
+          class="flex w-full items-center justify-between gap-2 border-b border-slate-100 bg-sky-50/70 px-2.5 py-1.5 text-left text-[11px] font-medium text-sky-800 hover:bg-sky-100"
+          @click="selectOption({ value: query.trim(), label: query.trim() })"
+        >
+          <span class="truncate">{{ customPrefix }} "{{ query.trim() }}"</span>
+          <span class="shrink-0 text-[9.5px] text-sky-600">Enter</span>
+        </button>
 
         <template v-for="row in groupedRows" :key="row.key">
           <div
@@ -341,6 +375,10 @@ onBeforeUnmount(() => {
             />
           </button>
         </template>
+      </div>
+
+      <div v-if="$slots.footer" class="shrink-0 border-t border-slate-100 bg-slate-50 px-2 py-1.5">
+        <slot name="footer" />
       </div>
     </div>
   </Teleport>

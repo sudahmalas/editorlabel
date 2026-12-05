@@ -6,6 +6,7 @@ import {
   generateElementId,
 } from '@/constants/erpWidgets'
 import { labelApi } from '@/services/api'
+import { extractExpressionFields, isConditionalExpression } from '@/utils/expressionEvaluator'
 import { generateTemplateThumbnailDataUrl } from '@/utils/thumbnailRenderer'
 
 const MAX_HISTORY = 40
@@ -515,7 +516,12 @@ export function useLabelEditor() {
       const expr = String(w.variable || '').trim().replace(/^\{|\}$/g, '')
       if (!model || !expr) continue
       if (!grouped[model]) grouped[model] = new Set()
-      grouped[model].add(expr)
+      const fieldCandidates = isConditionalExpression(expr)
+        ? extractExpressionFields(expr)
+        : [expr]
+      for (const fieldName of fieldCandidates) {
+        if (fieldName) grouped[model].add(fieldName)
+      }
     }
 
     const sources = Object.entries(grouped).map(([model, set]) => ({

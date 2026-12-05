@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import {
   ALargeSmall,
   AlignCenter,
@@ -27,8 +27,9 @@ import {
   X,
 } from 'lucide-vue-next'
 import { getApiUrl, isAuthenticated, labelApi, setApiUrl } from '@/services/api'
-import { AVAILABLE_FONTS } from '@/constants/erpWidgets'
+import { AVAILABLE_FONTS, SYSTEM_FALLBACK_FONTS, formatCssFontFamily } from '@/constants/erpWidgets'
 import { useLabelEditor } from '@/composables/useLabelEditor'
+import { useLocalFonts } from '@/composables/useLocalFonts'
 import LoginView from './components/LoginView.vue'
 import EditorHeader from './components/EditorHeader.vue'
 import LeftToolkit from './components/LeftToolkit.vue'
@@ -37,11 +38,58 @@ import PropertiesPanel from './components/PropertiesPanel.vue'
 import TemplateBrowserModal from './components/TemplateBrowserModal.vue'
 import SearchableSelect from './components/SearchableSelect.vue'
 
-const fontSelectOptions = AVAILABLE_FONTS.map((f) => ({
-  value: f.value,
-  label: f.label,
-  style: { fontFamily: f.value },
-}))
+const {
+  localFontsSupported,
+  localFontFamilies,
+  isLoadingLocalFonts,
+  localFontsLoaded,
+  localFontsError,
+  loadLocalFonts,
+} = useLocalFonts()
+
+const fontSelectOptions = computed(() => {
+  const seen = new Set()
+  const list = []
+
+  for (const f of AVAILABLE_FONTS) {
+    seen.add(f.value.toLowerCase())
+    list.push({
+      value: f.value,
+      label: f.label,
+      group: 'Font Bawaan Aplikasi (Embed Print)',
+      style: { fontFamily: formatCssFontFamily(f.value) },
+      keywords: 'aplikasi embed print',
+    })
+  }
+
+  for (const fam of localFontFamilies.value) {
+    const key = fam.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    list.push({
+      value: fam,
+      label: fam,
+      group: 'Font Laptop (Terinstal)',
+      style: { fontFamily: formatCssFontFamily(fam) },
+      keywords: 'laptop lokal windows system',
+    })
+  }
+
+  for (const f of SYSTEM_FALLBACK_FONTS) {
+    const key = f.value.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    list.push({
+      value: f.value,
+      label: f.label,
+      group: 'Font Sistem Standar',
+      style: { fontFamily: formatCssFontFamily(f.value) },
+      keywords: 'system os standar laptop',
+    })
+  }
+
+  return list
+})
 
 const authenticated = ref(isAuthenticated())
 const currentUser = ref(null)
@@ -339,13 +387,36 @@ onMounted(() => {
                 :model-value="editor.activeWidget.value.font || 'Neuzeit Book'"
                 :options="fontSelectOptions"
                 placeholder="Pilih Font..."
-                search-placeholder="Cari nama font..."
+                search-placeholder="Cari atau ketik nama font..."
                 trigger-class="h-6 w-full bg-slate-100 px-1.5 text-[11px] font-medium text-slate-800 hover:bg-slate-200/70 focus:bg-white focus:ring-1 focus:ring-sky-500"
-                :trigger-style="{ fontFamily: editor.activeWidget.value.font || 'Neuzeit Book' }"
-                :min-menu-width="200"
+                :trigger-style="{ fontFamily: formatCssFontFamily(editor.activeWidget.value.font || 'Neuzeit Book') }"
+                :min-menu-width="250"
+                :allow-custom="true"
+                custom-prefix="Pakai font"
                 title="Jenis Font"
                 @change="(val) => editor.updateWidget(editor.activeWidget.value.id, { font: val }, true)"
-              />
+              >
+                <template #footer>
+                  <div class="flex items-center justify-between gap-2 text-[10px]">
+                    <button
+                      v-if="localFontsSupported && !localFontsLoaded"
+                      type="button"
+                      :disabled="isLoadingLocalFonts"
+                      class="font-semibold text-sky-700 hover:text-sky-900 disabled:opacity-50"
+                      @click.stop="loadLocalFonts"
+                    >
+                      {{ isLoadingLocalFonts ? 'Memuat font laptop...' : '+ Muat Semua Font Laptop' }}
+                    </button>
+                    <span v-else-if="localFontsLoaded" class="font-medium text-emerald-700">
+                      {{ localFontFamilies.length }} font laptop dimuat
+                    </span>
+                    <span v-else class="text-slate-400">
+                      Ketik nama font jika belum ada
+                    </span>
+                    <span v-if="localFontsError" class="truncate text-rose-600">{{ localFontsError }}</span>
+                  </div>
+                </template>
+              </SearchableSelect>
             </div>
 
             <label

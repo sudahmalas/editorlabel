@@ -1,3 +1,5 @@
+import { evaluateLabelExpression } from '@/utils/expressionEvaluator'
+
 /**
  * Skema & definisi 7 elemen DOM/SVG mengikuti elemen id-grow-erp-main,
  * namun seluruh koordinat & dimensi dinormalisasi dalam satuan fisik milimeter (mm).
@@ -22,8 +24,25 @@ export const AVAILABLE_FONTS = [
   { label: 'Bebas Neue', value: 'Bebas Neue' },
   { label: 'Nexa Book', value: 'Nexa Book' },
   { label: 'Nexa Black', value: 'Nexa Black' },
+]
+
+export const SYSTEM_FALLBACK_FONTS = [
+  { label: 'Arial', value: 'Arial' },
+  { label: 'Calibri', value: 'Calibri' },
+  { label: 'Cambria', value: 'Cambria' },
+  { label: 'Consolas', value: 'Consolas' },
+  { label: 'Courier New', value: 'Courier New' },
+  { label: 'Georgia', value: 'Georgia' },
+  { label: 'Impact', value: 'Impact' },
+  { label: 'Segoe UI', value: 'Segoe UI' },
+  { label: 'Tahoma', value: 'Tahoma' },
+  { label: 'Times New Roman', value: 'Times New Roman' },
+  { label: 'Trebuchet MS', value: 'Trebuchet MS' },
+  { label: 'Verdana', value: 'Verdana' },
   { label: 'Arial / Sans-Serif', value: 'Arial, sans-serif' },
   { label: 'Monospace', value: 'monospace' },
+  { label: 'Serif', value: 'serif' },
+  { label: 'Sans-Serif', value: 'sans-serif' },
 ]
 
 export function formatCssFontFamily(fontName) {
@@ -309,38 +328,26 @@ export function formatDateValue(rawValue, fmt = 'dd/MM/yyyy') {
 }
 
 /**
- * Resolve ekspresi variabel (`a || b || "Teks"`) dari map dinamis per model maupun sampleFlat bawaan.
+ * Resolve ekspresi variabel (ternary kondisional maupun fallback `a || b || "Teks"`)
+ * dari map dinamis per model maupun sampleFlat bawaan.
  */
 function lookupVariableExpression(expr, modelMap = {}, sampleFlat = {}) {
   const clean = String(expr || '').trim().replace(/^\{|\}$/g, '')
   if (!clean) return ''
 
-  if (modelMap && modelMap[clean] !== undefined && modelMap[clean] !== '') {
-    return String(modelMap[clean])
-  }
-  if (sampleFlat && sampleFlat[clean] !== undefined && sampleFlat[clean] !== '') {
-    return String(sampleFlat[clean])
-  }
-
-  const branches = clean.split('||').map((s) => s.trim()).filter(Boolean)
-  for (const branch of branches) {
-    if (
-      (branch.startsWith('"') && branch.endsWith('"')) ||
-      (branch.startsWith("'") && branch.endsWith("'"))
-    ) {
-      return branch.slice(1, -1)
-    }
-    const dynVal = modelMap?.[branch]
+  const resolveField = (field) => {
+    const dynVal = modelMap?.[field]
     if (dynVal !== undefined && dynVal !== null && String(dynVal) !== '') {
       return String(dynVal)
     }
-    const flatVal = sampleFlat?.[branch]
+    const flatVal = sampleFlat?.[field]
     if (flatVal !== undefined && flatVal !== null && String(flatVal) !== '') {
       return String(flatVal)
     }
+    return ''
   }
 
-  return ''
+  return evaluateLabelExpression(clean, resolveField)
 }
 
 /**
