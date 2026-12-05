@@ -117,17 +117,25 @@ export const labelApi = {
     }
   },
 
-  getVariables() {
-    return request('GET', '/inventaris/label/variables')
-  },
-
-  getSampleData(params = {}) {
-    const qs = new URLSearchParams(params).toString()
-    return request('GET', `/inventaris/label/sample-data${qs ? `?${qs}` : ''}`)
-  },
-
   getPresets() {
     return request('GET', '/inventaris/label/presets')
+  },
+
+  getModels() {
+    return request('GET', '/inventaris/label/models')
+  },
+
+  refreshModels() {
+    return request('POST', '/inventaris/label/models/refresh')
+  },
+
+  getModelFields(model) {
+    const qs = new URLSearchParams({ model }).toString()
+    return request('GET', `/inventaris/label/models/fields?${qs}`)
+  },
+
+  resolvePreview(sources, context = {}) {
+    return request('POST', '/inventaris/label/resolve-preview', { sources, context })
   },
 
   getTemplates(params = {}) {

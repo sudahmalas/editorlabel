@@ -1,6 +1,31 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { X, Server, Type, Bold, AlignLeft, AlignCenter, AlignRight } from 'lucide-vue-next'
+import {
+  ALargeSmall,
+  AlignCenter,
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
+  Bold,
+  Copy,
+  Italic,
+  Layers,
+  Server,
+  Strikethrough,
+  Trash2,
+  Type,
+  Underline,
+  X,
+} from 'lucide-vue-next'
 import { getApiUrl, isAuthenticated, labelApi, setApiUrl } from '@/services/api'
 import { AVAILABLE_FONTS } from '@/constants/erpWidgets'
 import { useLabelEditor } from '@/composables/useLabelEditor'
@@ -10,6 +35,13 @@ import LeftToolkit from './components/LeftToolkit.vue'
 import DesignCanvas from './components/DesignCanvas.vue'
 import PropertiesPanel from './components/PropertiesPanel.vue'
 import TemplateBrowserModal from './components/TemplateBrowserModal.vue'
+import SearchableSelect from './components/SearchableSelect.vue'
+
+const fontSelectOptions = AVAILABLE_FONTS.map((f) => ({
+  value: f.value,
+  label: f.label,
+  style: { fontFamily: f.value },
+}))
 
 const authenticated = ref(isAuthenticated())
 const currentUser = ref(null)
@@ -77,6 +109,64 @@ const handleUpdatePage = (patch) => {
   editor.isDirty.value = true
 }
 
+const handleNumericStyleInput = (field, rawVal, min) => {
+  const widget = editor.activeWidget.value
+  if (!widget || rawVal === '') return
+  const parsed = Number(rawVal)
+  if (!Number.isFinite(parsed) || parsed < min) return
+  editor.updateWidget(widget.id, { [field]: parsed }, false)
+}
+
+const commitNumericStyleInput = (field, rawVal, min, max, fallback) => {
+  const widget = editor.activeWidget.value
+  if (!widget) return
+  if (rawVal === '' || rawVal === null || rawVal === undefined) {
+    editor.updateWidget(widget.id, { [field]: fallback }, true)
+    return
+  }
+  const parsed = Number(rawVal)
+  const clamped = Number.isFinite(parsed) ? Math.min(max, Math.max(min, parsed)) : fallback
+  editor.updateWidget(widget.id, { [field]: clamped }, true)
+}
+
+const jsonFileInputRef = ref(null)
+
+const triggerImportJson = () => {
+  jsonFileInputRef.value?.click()
+}
+
+const handleImportJsonFile = async (event) => {
+  const file = event.target.files?.[0]
+  if (!file) return
+  try {
+    const text = await file.text()
+    const parsed = JSON.parse(text)
+    editor.importFromJsonPayload(parsed)
+    editor.notify(`Template JSON "${file.name}" berhasil dimuat`, 'success')
+  } catch (err) {
+    editor.notify(err.message || 'Gagal membaca file JSON template', 'error')
+  } finally {
+    event.target.value = ''
+  }
+}
+
+const handleExportJson = () => {
+  const payload = editor.serializePayload()
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  const slug = String(payload.nama || 'template-label')
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, '-')
+    .replace(/^-|-$/g, '')
+  a.href = url
+  a.download = `${slug || 'template-label'}.json`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
 onMounted(() => {
   if (authenticated.value) {
     bootstrapAuthenticatedSession()
@@ -97,9 +187,6 @@ onMounted(() => {
       :is-saving="editor.isSaving.value"
       :can-undo="editor.canUndo.value"
       :can-redo="editor.canRedo.value"
-      :zoom="editor.zoom.value"
-      :show-grid="editor.showGrid.value"
-      :preview-with-sample="editor.previewWithSample.value"
       :api-url="currentApiUrl"
       :user="currentUser"
       @new-template="editor.newBlankTemplate()"
@@ -108,22 +195,28 @@ onMounted(() => {
       @save-as="editor.saveCurrentTemplate(true)"
       @undo="editor.undo()"
       @redo="editor.redo()"
-      @zoom-in="editor.zoom.value = Math.min(4, Number((editor.zoom.value + 0.25).toFixed(2)))"
-      @zoom-out="editor.zoom.value = Math.max(0.75, Number((editor.zoom.value - 0.25).toFixed(2)))"
-      @toggle-grid="editor.showGrid.value = !editor.showGrid.value"
-      @toggle-preview="editor.previewWithSample.value = !editor.previewWithSample.value"
       @open-endpoint="endpointInput = currentApiUrl; endpointModalOpen = true"
       @inspect-json="jsonModalOpen = true"
+      @import-json="triggerImportJson"
+      @export-json="handleExportJson"
       @logout="handleLogout"
+    />
+    <input
+      ref="jsonFileInputRef"
+      type="file"
+      accept="application/json,.json"
+      class="hidden"
+      @change="handleImportJsonFile"
     />
 
     <main class="flex min-h-0 flex-1 overflow-hidden">
       <LeftToolkit
         :widgets="editor.widgets.value"
         :selected-id="editor.selectedId.value"
+        :selected-ids="editor.selectedIds.value"
         :presets="editor.presets.value"
         @add-widget="(type) => editor.addWidget(type)"
-        @select="(id) => editor.selectWidget(id)"
+        @select="(id, opts) => editor.selectWidget(id, opts)"
         @move-layer="(id, dir) => editor.moveLayer(id, dir)"
         @delete-widget="(id) => editor.deleteWidget(id)"
         @toggle-visible="handleToggleVisible"
@@ -132,88 +225,302 @@ onMounted(() => {
       />
 
       <div class="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <!-- Quick Typography Bar -->
-        <div class="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 text-xs">
+        <!-- Quick Typography / Multi-Select Context Bar -->
+        <div class="flex min-h-9 shrink-0 items-center justify-between gap-2 border-b border-slate-200 bg-white px-2.5 py-1 text-[11px]">
           <div
-            v-if="editor.activeWidget.value?.type === 'label-txt'"
-            class="flex flex-wrap items-center gap-2"
+            v-if="editor.selectedIds.value.length > 1"
+            class="flex w-full flex-wrap items-center justify-between gap-2"
           >
-            <div class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-              <Type class="h-3.5 w-3.5 text-sky-600" />
-              <span>Font:</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="inline-flex items-center gap-1 rounded bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-700 ring-1 ring-sky-200">
+                <Layers class="h-3 w-3" />
+                {{ editor.selectedIds.value.length }} elemen dipilih
+              </span>
+
+              <div class="h-4 w-px bg-slate-200" />
+
+              <!-- Align Batch Elemen -->
+              <div class="flex items-center gap-0.5 rounded bg-slate-100 p-0.5">
+                <button
+                  type="button"
+                  class="flex h-5 w-6 items-center justify-center rounded text-slate-600 transition hover:bg-white hover:text-sky-700 hover:shadow-xs"
+                  title="Ratakan Kiri Bersama"
+                  @click="editor.alignSelectedWidgets('left')"
+                >
+                  <AlignStartVertical class="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  class="flex h-5 w-6 items-center justify-center rounded text-slate-600 transition hover:bg-white hover:text-sky-700 hover:shadow-xs"
+                  title="Ratakan Tengah Horizontal"
+                  @click="editor.alignSelectedWidgets('center')"
+                >
+                  <AlignCenterVertical class="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  class="flex h-5 w-6 items-center justify-center rounded text-slate-600 transition hover:bg-white hover:text-sky-700 hover:shadow-xs"
+                  title="Ratakan Kanan Bersama"
+                  @click="editor.alignSelectedWidgets('right')"
+                >
+                  <AlignEndVertical class="h-3 w-3" />
+                </button>
+                <div class="mx-0.5 h-3.5 w-px bg-slate-300" />
+                <button
+                  type="button"
+                  class="flex h-5 w-6 items-center justify-center rounded text-slate-600 transition hover:bg-white hover:text-sky-700 hover:shadow-xs"
+                  title="Ratakan Atas Bersama"
+                  @click="editor.alignSelectedWidgets('top')"
+                >
+                  <AlignStartHorizontal class="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  class="flex h-5 w-6 items-center justify-center rounded text-slate-600 transition hover:bg-white hover:text-sky-700 hover:shadow-xs"
+                  title="Ratakan Tengah Vertikal"
+                  @click="editor.alignSelectedWidgets('middle')"
+                >
+                  <AlignCenterHorizontal class="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  class="flex h-5 w-6 items-center justify-center rounded text-slate-600 transition hover:bg-white hover:text-sky-700 hover:shadow-xs"
+                  title="Ratakan Bawah Bersama"
+                  @click="editor.alignSelectedWidgets('bottom')"
+                >
+                  <AlignEndHorizontal class="h-3 w-3" />
+                </button>
+              </div>
+
+              <span class="hidden lg:inline text-[10.5px] text-slate-400">
+                Seret salah satu atau gunakan tombol panah untuk memindahkan bersama
+              </span>
             </div>
-            <select
-              :value="editor.activeWidget.value.font || 'Neuzeit Book'"
-              class="h-7 rounded border border-slate-300 bg-white px-2 text-xs font-medium text-slate-700 focus:border-sky-500 focus:outline-none"
-              :style="{ fontFamily: editor.activeWidget.value.font || 'Neuzeit Book' }"
-              @change="(e) => editor.updateWidget(editor.activeWidget.value.id, { font: e.target.value }, true)"
-            >
-              <option
-                v-for="f in AVAILABLE_FONTS"
-                :key="f.value"
-                :value="f.value"
-                :style="{ fontFamily: f.value }"
-              >
-                {{ f.label }}
-              </option>
-            </select>
 
             <div class="flex items-center gap-1">
-              <span class="text-[11px] font-semibold text-slate-600">Size:</span>
+              <button
+                type="button"
+                class="inline-flex h-6 items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[10.5px] font-medium text-slate-700 hover:bg-slate-50"
+                title="Duplikat semua elemen terpilih (Ctrl+D)"
+                @click="editor.duplicateSelected()"
+              >
+                <Copy class="h-3 w-3" />
+                <span>Duplikat</span>
+              </button>
+              <button
+                type="button"
+                class="inline-flex h-6 items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2 text-[10.5px] font-medium text-rose-700 hover:bg-rose-100"
+                title="Hapus semua elemen terpilih (Del)"
+                @click="editor.deleteWidget()"
+              >
+                <Trash2 class="h-3 w-3" />
+                <span>Hapus</span>
+              </button>
+              <button
+                type="button"
+                class="inline-flex h-6 items-center rounded px-1.5 text-[10.5px] text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                title="Batalkan pilihan (Esc)"
+                @click="editor.selectWidget(null)"
+              >
+                <X class="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-else-if="editor.activeWidget.value?.type === 'label-txt'"
+            class="flex flex-wrap items-center gap-1.5"
+          >
+            <div class="flex items-center gap-1 text-[10.5px] font-semibold text-slate-500">
+              <Type class="h-3.5 w-3.5 text-sky-600" />
+            </div>
+            <div class="w-40 shrink-0">
+              <SearchableSelect
+                :model-value="editor.activeWidget.value.font || 'Neuzeit Book'"
+                :options="fontSelectOptions"
+                placeholder="Pilih Font..."
+                search-placeholder="Cari nama font..."
+                trigger-class="h-6 w-full bg-slate-100 px-1.5 text-[11px] font-medium text-slate-800 hover:bg-slate-200/70 focus:bg-white focus:ring-1 focus:ring-sky-500"
+                :trigger-style="{ fontFamily: editor.activeWidget.value.font || 'Neuzeit Book' }"
+                :min-menu-width="200"
+                title="Jenis Font"
+                @change="(val) => editor.updateWidget(editor.activeWidget.value.id, { font: val }, true)"
+              />
+            </div>
+
+            <label
+              class="flex h-6 w-14 items-center gap-1 rounded bg-slate-100 px-1.5 focus-within:bg-white focus-within:ring-1 focus-within:ring-sky-500"
+              title="Ukuran Font (pt)"
+            >
+              <ALargeSmall class="h-3.5 w-3.5 shrink-0 text-slate-400" />
               <input
                 type="number"
                 step="0.5"
                 min="3"
                 max="72"
                 :value="editor.activeWidget.value.fontSize ?? 8"
-                class="h-7 w-16 rounded border border-slate-300 px-2 text-xs font-medium text-slate-700 focus:border-sky-500 focus:outline-none"
-                @input="(e) => editor.updateWidget(editor.activeWidget.value.id, { fontSize: Number(e.target.value) || 6 }, false)"
-                @change="editor.pushHistory()"
+                class="min-w-0 flex-1 bg-transparent text-[11px] font-medium text-slate-800 focus:outline-none"
+                @input="(e) => handleNumericStyleInput('fontSize', e.target.value, 3)"
+                @change="(e) => commitNumericStyleInput('fontSize', e.target.value, 3, 72, 8)"
               />
-              <span class="text-[11px] text-slate-400">pt</span>
-            </div>
+            </label>
 
-            <button
-              type="button"
-              class="flex h-7 w-7 items-center justify-center rounded border transition"
-              :class="
-                editor.activeWidget.value.fontWeight
-                  ? 'border-sky-500 bg-sky-50 text-sky-700'
-                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-              "
-              title="Bold"
-              @click="editor.updateWidget(editor.activeWidget.value.id, { fontWeight: !editor.activeWidget.value.fontWeight }, true)"
-            >
-              <Bold class="h-3.5 w-3.5" />
-            </button>
+            <div class="h-4 w-px bg-slate-200" />
 
-            <div class="flex items-center overflow-hidden rounded border border-slate-200">
+            <!-- Horizontal Align (Left / Center / Right / Justify) -->
+            <div class="flex items-center gap-0.5 rounded bg-slate-100 p-0.5">
               <button
                 type="button"
-                class="flex h-7 w-7 items-center justify-center transition"
-                :class="(editor.activeWidget.value.textAlign || 'left') === 'left' ? 'bg-sky-50 text-sky-700' : 'text-slate-600 hover:bg-slate-50'"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  !['center', 'right', 'justify'].includes(editor.activeWidget.value.textAlign)
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
                 title="Rata Kiri"
                 @click="editor.updateWidget(editor.activeWidget.value.id, { textAlign: 'left' }, true)"
               >
-                <AlignLeft class="h-3.5 w-3.5" />
+                <AlignLeft class="h-3 w-3" />
               </button>
               <button
                 type="button"
-                class="flex h-7 w-7 items-center justify-center border-x border-slate-200 transition"
-                :class="editor.activeWidget.value.textAlign === 'center' ? 'bg-sky-50 text-sky-700' : 'text-slate-600 hover:bg-slate-50'"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  editor.activeWidget.value.textAlign === 'center'
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
                 title="Rata Tengah"
                 @click="editor.updateWidget(editor.activeWidget.value.id, { textAlign: 'center' }, true)"
               >
-                <AlignCenter class="h-3.5 w-3.5" />
+                <AlignCenter class="h-3 w-3" />
               </button>
               <button
                 type="button"
-                class="flex h-7 w-7 items-center justify-center transition"
-                :class="editor.activeWidget.value.textAlign === 'right' ? 'bg-sky-50 text-sky-700' : 'text-slate-600 hover:bg-slate-50'"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  editor.activeWidget.value.textAlign === 'right'
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
                 title="Rata Kanan"
                 @click="editor.updateWidget(editor.activeWidget.value.id, { textAlign: 'right' }, true)"
               >
-                <AlignRight class="h-3.5 w-3.5" />
+                <AlignRight class="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  editor.activeWidget.value.textAlign === 'justify'
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
+                title="Rata Kiri-Kanan (Justify)"
+                @click="editor.updateWidget(editor.activeWidget.value.id, { textAlign: 'justify' }, true)"
+              >
+                <AlignJustify class="h-3 w-3" />
+              </button>
+            </div>
+
+            <!-- Vertical Align -->
+            <div class="flex items-center gap-0.5 rounded bg-slate-100 p-0.5">
+              <button
+                type="button"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  editor.activeWidget.value.alignItems === 'flex-start'
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
+                title="Rata Atas"
+                @click="editor.updateWidget(editor.activeWidget.value.id, { alignItems: 'flex-start' }, true)"
+              >
+                <AlignVerticalJustifyStart class="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  editor.activeWidget.value.alignItems === 'center' || !editor.activeWidget.value.alignItems
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
+                title="Tengah Vertikal"
+                @click="editor.updateWidget(editor.activeWidget.value.id, { alignItems: 'center' }, true)"
+              >
+                <AlignVerticalJustifyCenter class="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  editor.activeWidget.value.alignItems === 'flex-end'
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
+                title="Rata Bawah"
+                @click="editor.updateWidget(editor.activeWidget.value.id, { alignItems: 'flex-end' }, true)"
+              >
+                <AlignVerticalJustifyEnd class="h-3 w-3" />
+              </button>
+            </div>
+
+            <div class="h-4 w-px bg-slate-200" />
+
+            <!-- Font Decoration (B / I / U / S ala Prima) -->
+            <div class="flex items-center gap-0.5 rounded bg-slate-100 p-0.5">
+              <button
+                type="button"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  editor.activeWidget.value.fontWeight
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
+                title="Bold"
+                @click="editor.updateWidget(editor.activeWidget.value.id, { fontWeight: !editor.activeWidget.value.fontWeight }, true)"
+              >
+                <Bold class="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  editor.activeWidget.value.italic
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
+                title="Italic / Miring"
+                @click="editor.updateWidget(editor.activeWidget.value.id, { italic: !editor.activeWidget.value.italic }, true)"
+              >
+                <Italic class="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  editor.activeWidget.value.underline
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
+                title="Garis Bawah (Underline)"
+                @click="editor.updateWidget(editor.activeWidget.value.id, { underline: !editor.activeWidget.value.underline }, true)"
+              >
+                <Underline class="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                class="flex h-5 w-6 items-center justify-center rounded transition"
+                :class="
+                  editor.activeWidget.value.strikethrough
+                    ? 'bg-white text-sky-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                "
+                title="Coret (Strikethrough)"
+                @click="editor.updateWidget(editor.activeWidget.value.id, { strikethrough: !editor.activeWidget.value.strikethrough }, true)"
+              >
+                <Strikethrough class="h-3 w-3" />
               </button>
             </div>
           </div>
@@ -238,9 +545,14 @@ onMounted(() => {
             <span class="text-[11px] text-slate-400">pt</span>
           </div>
 
-          <div v-else class="flex items-center gap-1.5 text-[11px] text-slate-500">
-            <Type class="h-3.5 w-3.5 text-slate-400" />
-            <span>Klik elemen <strong>Text</strong> di kanvas atau panel Layer sebelah kiri untuk memilih <strong>Jenis Font</strong> &amp; <strong>Ukuran Font</strong>.</span>
+          <div v-else class="flex w-full items-center justify-between gap-2 text-[11px] text-slate-500">
+            <div class="flex items-center gap-1.5">
+              <Type class="h-3.5 w-3.5 text-slate-400" />
+              <span>Pilih elemen di kanvas atau panel Layer untuk mengedit properti.</span>
+            </div>
+            <span class="hidden sm:inline-flex items-center rounded bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-medium text-slate-600">
+              {{ editor.page.value.widthMm }} × {{ editor.page.value.heightMm }} mm · {{ editor.page.value.printMode }}
+            </span>
           </div>
         </div>
 
@@ -248,37 +560,59 @@ onMounted(() => {
           :page="editor.page.value"
           :widgets="editor.sortedWidgets.value"
           :selected-id="editor.selectedId.value"
+          :selected-ids="editor.selectedIds.value"
           :zoom="editor.zoom.value"
           :show-grid="editor.showGrid.value"
           :snap-to-grid="editor.snapToGrid.value"
           :grid-size-mm="editor.gridSizeMm.value"
-          :sample-flat="editor.sampleFlat.value"
+          :dynamic-sample-by-model="editor.dynamicSampleByModel.value"
           :preview-with-sample="editor.previewWithSample.value"
-          @select="(id) => editor.selectWidget(id)"
+          @select="(id, opts) => editor.selectWidget(id, opts)"
+          @select-multiple="(ids, primary) => editor.selectMultipleWidgets(ids, primary)"
+          @select-all="editor.selectAllWidgets()"
           @update-widget="(id, patch, commit) => editor.updateWidget(id, patch, commit)"
+          @update-widgets-batch="(map, commit) => editor.updateWidgetsBatch(map, commit)"
           @commit-history="editor.pushHistory()"
           @delete-selected="editor.deleteWidget()"
           @duplicate-selected="editor.duplicateSelected()"
           @undo="editor.undo()"
           @redo="editor.redo()"
+          @zoom-in="editor.zoom.value = Math.min(6, Number((editor.zoom.value + 0.25).toFixed(2)))"
+          @zoom-out="editor.zoom.value = Math.max(0.25, Number((editor.zoom.value - 0.25).toFixed(2)))"
+          @zoom-reset="editor.zoom.value = 2"
+          @set-zoom="(val) => (editor.zoom.value = val)"
+          @toggle-grid="editor.showGrid.value = !editor.showGrid.value"
+          @toggle-snap="editor.snapToGrid.value = !editor.snapToGrid.value"
+          @toggle-preview="editor.previewWithSample.value = !editor.previewWithSample.value"
         />
       </div>
 
       <PropertiesPanel
         :page="editor.page.value"
+        :template-id="editor.currentTemplateId.value"
+        :is-dirty="editor.isDirty.value"
         :active-widget="editor.activeWidget.value"
-        :variable-groups="editor.variableGroups.value"
+        :models="editor.models.value"
+        :models-loading="editor.modelsLoading.value"
+        :model-fields-cache="editor.modelFieldsCache.value"
+        :model-fields-loading="editor.modelFieldsLoading.value"
+        :selected-sample-record-ids="editor.selectedSampleRecordIds.value"
+        :check-sample-record="editor.checkSampleRecord"
         @update-page="handleUpdatePage"
         @update-widget="(id, patch, commit) => editor.updateWidget(id, patch, commit)"
         @commit-history="editor.pushHistory()"
         @duplicate="editor.duplicateSelected()"
         @delete="editor.deleteWidget()"
+        @refresh-models="editor.fetchModels(true)"
+        @select-sample-record="(model, recId) => editor.setSampleRecordId(model, recId)"
       />
     </main>
 
     <!-- Template Browser Modal -->
     <TemplateBrowserModal
       :open="browserOpen"
+      :current-template-id="editor.currentTemplateId.value"
+      :is-dirty="editor.isDirty.value"
       @close="browserOpen = false"
       @select="(tpl) => editor.loadFromTemplateRecord(tpl)"
       @notify="(msg, type) => editor.notify(msg, type)"
@@ -287,7 +621,7 @@ onMounted(() => {
     <!-- API Endpoint Modal -->
     <div
       v-if="endpointModalOpen"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+      class="fixed inset-0 z-[9990] flex items-center justify-center bg-slate-900/60 p-4"
       @click.self="endpointModalOpen = false"
     >
       <div class="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl">
@@ -323,7 +657,7 @@ onMounted(() => {
     <!-- JSON Inspector Modal -->
     <div
       v-if="jsonModalOpen"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4"
+      class="fixed inset-0 z-[9990] flex items-center justify-center bg-slate-900/60 p-4"
       @click.self="jsonModalOpen = false"
     >
       <div class="flex max-h-[80vh] w-full max-w-2xl flex-col rounded-xl bg-slate-900 text-slate-100 shadow-2xl">
@@ -340,7 +674,7 @@ onMounted(() => {
     </div>
 
     <!-- Toasts -->
-    <div class="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col gap-2">
+    <div class="pointer-events-none fixed right-4 bottom-4 z-[9995] flex flex-col gap-2">
       <div
         v-for="t in editor.toasts.value"
         :key="t.id"

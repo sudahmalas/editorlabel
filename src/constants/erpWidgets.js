@@ -77,6 +77,7 @@ export function createDefaultWidget(type, overrides = {}) {
         widthMm: 26,
         heightMm: 5,
         sources: 'static',
+        variableSource: '',
         variable: '',
         text: 'Teks Label',
         prefix: '',
@@ -87,9 +88,16 @@ export function createDefaultWidget(type, overrides = {}) {
         font: 'Neuzeit Book',
         fontSize: 8,
         lineHeight: 1.15,
+        letterSpacing: 0,
         fontWeight: false,
+        italic: false,
+        underline: false,
+        strikethrough: false,
+        textTransform: 'none',
         uppercase: false,
+        shadow: false,
         border: false,
+        borderWidth: 0.25,
         borderColor: '#000000',
         color: '#000000',
         bgcolor: 'transparent',
@@ -105,6 +113,7 @@ export function createDefaultWidget(type, overrides = {}) {
         widthMm: 30,
         heightMm: 10,
         sources: 'custom',
+        variableSource: '',
         variable: 'serial_number',
         text: 'SN-2026-0001',
         barcodeFormat: 'CODE128',
@@ -120,6 +129,7 @@ export function createDefaultWidget(type, overrides = {}) {
         widthMm: 14,
         heightMm: 14,
         sources: 'custom',
+        variableSource: '',
         variable: 'serial_number',
         text: 'SN-2026-0001',
         errorCorrectionLevel: 'M',
@@ -197,25 +207,94 @@ export function createDefaultPage(overrides = {}) {
     heightMm: 30,
     backgroundColor: '#ffffff',
     printMode: 'landscape',
+    jumlah: 1,
+    defaultModel: '',
     isActive: true,
     ...overrides,
   }
 }
 
+export const DATE_FORMAT_PRESETS = [
+  { value: 'dd/MM/yyyy', label: 'Tanggal/Bulan/Tahun (dd/MM/yyyy)' },
+  { value: 'dd-MM-yyyy', label: 'Tanggal-Bulan-Tahun (dd-MM-yyyy)' },
+  { value: 'yyyy-MM-dd', label: 'ISO (yyyy-MM-dd)' },
+  { value: 'dd MMMM yyyy', label: 'Tanggal Lengkap (dd MMMM yyyy)' },
+  { value: 'dd MMM yyyy', label: 'Bulan Singkat (dd MMM yyyy)' },
+  { value: 'dddd, dd MMMM yyyy', label: 'Hari & Tanggal (dddd, dd MMMM yyyy)' },
+  { value: 'dd/MM/yyyy HH:mm', label: 'Tanggal & Jam (dd/MM/yyyy HH:mm)' },
+  { value: 'HH:mm:ss', label: 'Jam:Menit:Detik (HH:mm:ss)' },
+]
+
+export const DATE_FORMAT_TOKENS = [
+  { token: 'dd', desc: 'Tanggal 2 digit (01–31)' },
+  { token: 'MM', desc: 'Bulan angka (01–12)' },
+  { token: 'MMM', desc: 'Bulan singkat (Jan–Des)' },
+  { token: 'MMMM', desc: 'Nama bulan penuh (Januari–Desember)' },
+  { token: 'yyyy', desc: 'Tahun 4 digit (2026)' },
+  { token: 'yy', desc: 'Tahun 2 digit (26)' },
+  { token: 'dddd', desc: 'Nama hari penuh (Senin–Minggu)' },
+  { token: 'ddd', desc: 'Nama hari singkat (Sen–Min)' },
+  { token: 'HH', desc: 'Jam 24-jam (00–23)' },
+  { token: 'mm', desc: 'Menit (00–59)' },
+  { token: 'ss', desc: 'Detik (00–59)' },
+]
+
+const BULAN_PANJANG = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+]
+const BULAN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des']
+const HARI_PANJANG = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu']
+const HARI_PENDEK = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']
+
+function parseFlexibleDate(rawValue) {
+  if (rawValue instanceof Date) {
+    return Number.isNaN(rawValue.getTime()) ? null : rawValue
+  }
+  const raw = String(rawValue || '').trim()
+  if (!raw) return null
+
+  // Format dd/MM/yyyy atau dd-MM-yyyy (opsional HH:mm[:ss])
+  const dmyMatch = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/)
+  if (dmyMatch) {
+    const [, dStr, mStr, yStr, hhStr = '0', mmStr = '0', ssStr = '0'] = dmyMatch
+    const d = Number(dStr)
+    const m = Number(mStr)
+    const y = Number(yStr)
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      const candidate = new Date(y, m - 1, d, Number(hhStr), Number(mmStr), Number(ssStr))
+      if (!Number.isNaN(candidate.getTime())) return candidate
+    }
+  }
+
+  // SQL/ISO 'YYYY-MM-DD HH:mm:ss' -> replace space with T so local parsing stays consistent
+  const normalized = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(raw) ? raw.replace(/\s+/, 'T') : raw
+  const parsed = new Date(normalized)
+  return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
 /**
- * Format tanggal sederhana berdasarkan token umum Indonesia/ERP.
+ * Format tanggal berdasarkan token Indonesia/ERP.
  */
 export function formatDateValue(rawValue, fmt = 'dd/MM/yyyy') {
   if (!rawValue) return ''
-  const date = new Date(rawValue)
-  if (Number.isNaN(date.getTime())) return String(rawValue)
+  const date = parseFlexibleDate(rawValue)
+  if (!date) return String(rawValue)
 
   const pad = (n) => String(n).padStart(2, '0')
+  const monthIdx = date.getMonth()
+  const dayIdx = date.getDay()
+  const yearStr = String(date.getFullYear())
   const map = {
-    yyyy: String(date.getFullYear()),
-    YYYY: String(date.getFullYear()),
-    YY: String(date.getFullYear()).slice(-2),
-    MM: pad(date.getMonth() + 1),
+    yyyy: yearStr,
+    YYYY: yearStr,
+    yy: yearStr.slice(-2),
+    YY: yearStr.slice(-2),
+    MMMM: BULAN_PANJANG[monthIdx] || '',
+    MMM: BULAN_PENDEK[monthIdx] || '',
+    MM: pad(monthIdx + 1),
+    dddd: HARI_PANJANG[dayIdx] || '',
+    ddd: HARI_PENDEK[dayIdx] || '',
     dd: pad(date.getDate()),
     DD: pad(date.getDate()),
     HH: pad(date.getHours()),
@@ -223,23 +302,74 @@ export function formatDateValue(rawValue, fmt = 'dd/MM/yyyy') {
     ss: pad(date.getSeconds()),
   }
 
-  return String(fmt || 'dd/MM/yyyy').replace(/yyyy|YYYY|YY|MM|dd|DD|HH|mm|ss/g, (t) => map[t] ?? t)
+  return String(fmt || 'dd/MM/yyyy').replace(
+    /yyyy|YYYY|yy|YY|MMMM|MMM|MM|dddd|ddd|dd|DD|HH|mm|ss/g,
+    (t) => map[t] ?? t,
+  )
+}
+
+/**
+ * Resolve ekspresi variabel (`a || b || "Teks"`) dari map dinamis per model maupun sampleFlat bawaan.
+ */
+function lookupVariableExpression(expr, modelMap = {}, sampleFlat = {}) {
+  const clean = String(expr || '').trim().replace(/^\{|\}$/g, '')
+  if (!clean) return ''
+
+  if (modelMap && modelMap[clean] !== undefined && modelMap[clean] !== '') {
+    return String(modelMap[clean])
+  }
+  if (sampleFlat && sampleFlat[clean] !== undefined && sampleFlat[clean] !== '') {
+    return String(sampleFlat[clean])
+  }
+
+  const branches = clean.split('||').map((s) => s.trim()).filter(Boolean)
+  for (const branch of branches) {
+    if (
+      (branch.startsWith('"') && branch.endsWith('"')) ||
+      (branch.startsWith("'") && branch.endsWith("'"))
+    ) {
+      return branch.slice(1, -1)
+    }
+    const dynVal = modelMap?.[branch]
+    if (dynVal !== undefined && dynVal !== null && String(dynVal) !== '') {
+      return String(dynVal)
+    }
+    const flatVal = sampleFlat?.[branch]
+    if (flatVal !== undefined && flatVal !== null && String(flatVal) !== '') {
+      return String(flatVal)
+    }
+  }
+
+  return ''
 }
 
 /**
  * Resolve nilai widget pada mode Design (`{variable}`) vs mode Preview (sample data).
  */
-export function resolveWidgetDisplayValue(widget, sampleFlat = {}, previewWithSample = false) {
+export function resolveWidgetDisplayValue(
+  widget,
+  sampleFlat = {},
+  previewWithSample = false,
+  dynamicSampleByModel = {},
+  defaultModel = '',
+) {
   if (!widget) return ''
   if (widget.sources === 'static') {
-    return widget.text ?? ''
+    const rawStatic = widget.text ?? ''
+    if (widget.date && rawStatic) {
+      return formatDateValue(rawStatic, widget.format)
+    }
+    return rawStatic
   }
 
   const varKey = String(widget.variable || '').trim().replace(/^\{|\}$/g, '')
+  const effectiveModel = String(widget.variableSource || defaultModel || '').trim()
+  const modelMap = effectiveModel && dynamicSampleByModel ? dynamicSampleByModel[effectiveModel] || {} : {}
   let rawVal = ''
 
   if (previewWithSample && varKey) {
-    rawVal = sampleFlat[varKey] ?? `{${varKey}}`
+    const resolved = lookupVariableExpression(varKey, modelMap, sampleFlat)
+    rawVal = resolved !== '' ? resolved : `{${varKey}}`
   } else if (varKey) {
     rawVal = `{${varKey}}`
   } else {

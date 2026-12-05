@@ -7,7 +7,8 @@ import { formatCssFontFamily, PX_PER_MM, resolveWidgetDisplayValue } from '@/con
 const props = defineProps({
   widget: { type: Object, required: true },
   zoom: { type: Number, default: 2 },
-  sampleFlat: { type: Object, default: () => ({}) },
+  dynamicSampleByModel: { type: Object, default: () => ({}) },
+  defaultModel: { type: String, default: '' },
   previewWithSample: { type: Boolean, default: false },
 })
 
@@ -17,7 +18,13 @@ const qrSvgMarkup = ref('')
 const barcodeError = ref(false)
 
 const displayValue = computed(() =>
-  resolveWidgetDisplayValue(props.widget, props.sampleFlat, props.previewWithSample)
+  resolveWidgetDisplayValue(
+    props.widget,
+    {},
+    props.previewWithSample,
+    props.dynamicSampleByModel,
+    props.defaultModel,
+  )
 )
 
 const rotationDeg = computed(() => {
@@ -45,14 +52,22 @@ const textWidgetStyle = computed(() => {
   const s = scale.value
   // 1 pt = 1/72 inch = 0.352778 mm; skalakan terhadap px/mm * zoom agar identik saat cetak
   const fontSizePx = (Number(w.fontSize) || 8) * (25.4 / 72) * s
+  const decorations = []
+  if (w.underline) decorations.push('underline')
+  if (w.strikethrough) decorations.push('line-through')
+  const effectiveTransform = w.textTransform || (w.uppercase ? 'uppercase' : 'none')
   return {
     width: '100%',
     height: '100%',
     fontFamily: formatCssFontFamily(w.font),
     fontSize: `${fontSizePx}px`,
     lineHeight: w.lineHeight ?? 1.15,
+    letterSpacing: `${(Number(w.letterSpacing) || 0) * (25.4 / 72) * s}px`,
     fontWeight: w.fontWeight ? '700' : '400',
-    textTransform: w.uppercase ? 'uppercase' : 'none',
+    fontStyle: w.italic ? 'italic' : 'normal',
+    textDecoration: decorations.length ? decorations.join(' ') : 'none',
+    textTransform: effectiveTransform,
+    textShadow: w.shadow ? '0 1px 1px rgba(0, 0, 0, 0.35), 1px 0 1px rgba(255, 255, 255, 0.85)' : 'none',
     color: w.color || '#000000',
     backgroundColor: w.bgcolor && w.bgcolor !== 'transparent' ? w.bgcolor : 'transparent',
     display: 'flex',
@@ -64,7 +79,9 @@ const textWidgetStyle = computed(() => {
           ? 'flex-end'
           : 'flex-start',
     textAlign: w.textAlign || 'left',
-    border: w.border ? `${Math.max(1, props.zoom * 0.4)}px solid ${w.borderColor || '#000000'}` : 'none',
+    border: w.border
+      ? `${Math.max(1, (Number(w.borderWidth) > 0 ? Number(w.borderWidth) : 0.25) * s)}px solid ${w.borderColor || '#000000'}`
+      : 'none',
     overflow: 'hidden',
     whiteSpace: 'pre-wrap',
     wordBreak: 'break-word',
@@ -75,7 +92,10 @@ const textWidgetStyle = computed(() => {
 
 const borderWidgetStyle = computed(() => {
   const w = props.widget
-  const thicknessPx = Math.max(1, parseInt(w.borderWidth || '1px', 10) || 1) * (props.zoom / 2)
+  const rawW = String(w.borderWidth || '1px').trim().toLowerCase()
+  const parsedPx =
+    rawW === 'thin' ? 1 : rawW === 'medium' ? 2 : rawW === 'thick' ? 3 : parseFloat(rawW)
+  const thicknessPx = Math.max(0.5, Number.isFinite(parsedPx) && parsedPx > 0 ? parsedPx : 1) * (props.zoom / 2)
   const borderCss = `${thicknessPx}px ${w.borderStyle || 'solid'} ${w.borderColor || '#000000'}`
   if (w.borderType === 'left') {
     return {

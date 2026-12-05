@@ -1,30 +1,27 @@
 <script setup>
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import {
+  Code2,
+  CopyPlus,
+  Download,
   FilePlus2,
   FolderOpen,
-  Save,
-  CopyPlus,
-  Undo2,
-  Redo2,
-  Grid3x3,
-  Eye,
-  ZoomIn,
-  ZoomOut,
-  Server,
   LogOut,
-  Code2,
+  MoreHorizontal,
+  Redo2,
+  Save,
+  Server,
+  Undo2,
+  Upload,
 } from 'lucide-vue-next'
 
-defineProps({
+const props = defineProps({
   page: { type: Object, required: true },
   templateId: { type: Number, default: null },
   isDirty: { type: Boolean, default: false },
   isSaving: { type: Boolean, default: false },
   canUndo: { type: Boolean, default: false },
   canRedo: { type: Boolean, default: false },
-  zoom: { type: Number, default: 2 },
-  showGrid: { type: Boolean, default: true },
-  previewWithSample: { type: Boolean, default: false },
   apiUrl: { type: String, default: '' },
   user: { type: Object, default: null },
 })
@@ -36,179 +33,215 @@ const emit = defineEmits([
   'save-as',
   'undo',
   'redo',
-  'zoom-in',
-  'zoom-out',
-  'toggle-grid',
-  'toggle-preview',
   'open-endpoint',
   'inspect-json',
+  'import-json',
+  'export-json',
   'logout',
 ])
+
+const moreMenuOpen = ref(false)
+const moreMenuRef = ref(null)
+
+const displayUserName = computed(
+  () => props.user?.name || props.user?.username || 'User',
+)
+
+const cleanApiHost = computed(() =>
+  String(props.apiUrl || '')
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/+$/, ''),
+)
+
+const statusLabel = computed(() => {
+  if (props.isSaving) return 'Menyimpan...'
+  if (props.isDirty) return 'Belum disimpan'
+  if (props.templateId) return 'Tersimpan'
+  return ''
+})
+
+const runMenuAction = (eventName) => {
+  moreMenuOpen.value = false
+  emit(eventName)
+}
+
+const handleClickOutside = (event) => {
+  if (!moreMenuOpen.value) return
+  if (moreMenuRef.value && !moreMenuRef.value.contains(event.target)) {
+    moreMenuOpen.value = false
+  }
+}
+
+const handleKeyDown = (event) => {
+  if (event.key === 'Escape' && moreMenuOpen.value) {
+    moreMenuOpen.value = false
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('pointerdown', handleClickOutside)
+  window.addEventListener('keydown', handleKeyDown)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('pointerdown', handleClickOutside)
+  window.removeEventListener('keydown', handleKeyDown)
+})
 </script>
 
 <template>
-  <header class="flex h-13 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-slate-900 px-3 text-white">
-    <!-- Left: Brand + File Actions -->
-    <div class="flex min-w-0 items-center gap-2">
-      <div class="flex items-center gap-2 pr-2 border-r border-slate-700">
-        <span class="rounded bg-sky-500/20 px-2 py-0.5 text-[11px] font-bold text-sky-300">
-          DOM/SVG
-        </span>
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5 text-xs font-bold truncate max-w-52">
-            <span class="truncate">{{ page.title || 'Template Baru' }}</span>
-            <span v-if="isDirty" class="text-amber-400" title="Belum disimpan">●</span>
-          </div>
-          <div class="text-[10px] text-slate-400">
-            {{ templateId ? `ID #${templateId}` : 'Draft Baru' }} · {{ page.tipe }}
-          </div>
-        </div>
-      </div>
+  <header class="relative z-40 flex h-11 shrink-0 items-center justify-between gap-3 border-b border-neutral-800 bg-[#242424] px-3 text-neutral-200 select-none">
+    <!-- Kiri: Wordmark + File + History (Pola Figma / Editor Desktop) -->
+    <div class="flex min-w-0 items-center gap-1">
+      <span class="pr-2 text-xs font-semibold tracking-tight text-white">
+        Label Editor
+      </span>
+
+      <div class="mx-1 h-4 w-px bg-neutral-700" />
 
       <button
         type="button"
-        class="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-        title="Template Baru"
+        class="inline-flex h-7 items-center gap-1.5 rounded px-2 text-xs font-medium text-neutral-300 transition-colors hover:bg-neutral-700/70 hover:text-white"
+        title="Buat Template Baru"
         @click="emit('new-template')"
       >
-        <FilePlus2 class="h-4 w-4 text-sky-400" />
-        <span class="hidden md:inline">Baru</span>
+        <FilePlus2 class="h-3.5 w-3.5" />
+        <span class="hidden sm:inline">Baru</span>
       </button>
 
       <button
         type="button"
-        class="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-        title="Buka Template Tersimpan di Worklist"
+        class="inline-flex h-7 items-center gap-1.5 rounded px-2 text-xs font-medium text-neutral-300 transition-colors hover:bg-neutral-700/70 hover:text-white"
+        title="Buka Template"
         @click="emit('open-browser')"
       >
-        <FolderOpen class="h-4 w-4 text-amber-400" />
-        <span class="hidden md:inline">Buka</span>
+        <FolderOpen class="h-3.5 w-3.5" />
+        <span class="hidden sm:inline">Buka</span>
+      </button>
+
+      <div class="mx-1 h-4 w-px bg-neutral-700" />
+
+      <button
+        type="button"
+        :disabled="!canUndo"
+        class="flex h-7 w-7 items-center justify-center rounded text-neutral-300 transition-colors hover:bg-neutral-700/70 hover:text-white disabled:pointer-events-none disabled:opacity-30"
+        title="Undo (Ctrl+Z)"
+        @click="emit('undo')"
+      >
+        <Undo2 class="h-3.5 w-3.5" />
+      </button>
+
+      <button
+        type="button"
+        :disabled="!canRedo"
+        class="flex h-7 w-7 items-center justify-center rounded text-neutral-300 transition-colors hover:bg-neutral-700/70 hover:text-white disabled:pointer-events-none disabled:opacity-30"
+        title="Redo (Ctrl+Y)"
+        @click="emit('redo')"
+      >
+        <Redo2 class="h-3.5 w-3.5" />
+      </button>
+    </div>
+
+    <!-- Tengah: Status tenang tanpa pill dekoratif -->
+    <div class="hidden md:flex items-center text-[11px] text-neutral-400">
+      <span v-if="statusLabel">{{ statusLabel }}</span>
+    </div>
+
+    <!-- Kanan: Simpan + Opsi Lainnya + Pengguna -->
+    <div class="flex shrink-0 items-center gap-1.5">
+      <button
+        v-if="templateId"
+        type="button"
+        :disabled="isSaving"
+        class="inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium text-neutral-300 transition-colors hover:bg-neutral-700/70 hover:text-white disabled:opacity-50"
+        title="Simpan Sebagai Baru (Save As)"
+        @click="emit('save-as')"
+      >
+        <CopyPlus class="h-3.5 w-3.5" />
+        <span class="hidden lg:inline">Save As</span>
       </button>
 
       <button
         type="button"
         :disabled="isSaving"
-        class="flex items-center gap-1 rounded-md bg-sky-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-60"
-        title="Simpan ke Worklist"
+        class="inline-flex h-7 items-center gap-1.5 rounded bg-[#0D99FF] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#0B87E0] disabled:opacity-60"
+        title="Simpan Template ke Worklist"
         @click="emit('save')"
       >
         <Save class="h-3.5 w-3.5" />
         <span>{{ isSaving ? 'Menyimpan...' : templateId ? 'Update' : 'Simpan' }}</span>
       </button>
 
-      <button
-        v-if="templateId"
-        type="button"
-        :disabled="isSaving"
-        class="flex items-center gap-1 rounded-md border border-slate-700 px-2 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-        title="Simpan Sebagai Template Baru"
-        @click="emit('save-as')"
-      >
-        <CopyPlus class="h-3.5 w-3.5" />
-        <span class="hidden lg:inline">Save As</span>
-      </button>
-    </div>
+      <!-- Menu Lainnya -->
+      <div ref="moreMenuRef" class="relative">
+        <button
+          type="button"
+          class="flex h-7 w-7 items-center justify-center rounded text-neutral-300 transition-colors hover:bg-neutral-700/70 hover:text-white"
+          :class="{ 'bg-neutral-700 text-white': moreMenuOpen }"
+          title="Menu Lainnya"
+          @click="moreMenuOpen = !moreMenuOpen"
+        >
+          <MoreHorizontal class="h-4 w-4" />
+        </button>
 
-    <!-- Center: Canvas Tools -->
-    <div class="flex items-center gap-1">
-      <button
-        type="button"
-        :disabled="!canUndo"
-        class="rounded p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-        title="Undo (Ctrl+Z)"
-        @click="emit('undo')"
-      >
-        <Undo2 class="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        :disabled="!canRedo"
-        class="rounded p-1.5 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-        title="Redo (Ctrl+Y)"
-        @click="emit('redo')"
-      >
-        <Redo2 class="h-4 w-4" />
-      </button>
+        <div
+          v-if="moreMenuOpen"
+          class="absolute right-0 mt-1.5 w-56 rounded-md border border-neutral-700 bg-[#2C2C2C] py-1 text-xs text-neutral-200 shadow-xl"
+        >
+          <button
+            type="button"
+            class="flex w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#0D99FF] hover:text-white"
+            @click="runMenuAction('import-json')"
+          >
+            <Upload class="h-3.5 w-3.5 opacity-80" />
+            <span>Import JSON...</span>
+          </button>
+          <button
+            type="button"
+            class="flex w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#0D99FF] hover:text-white"
+            @click="runMenuAction('export-json')"
+          >
+            <Download class="h-3.5 w-3.5 opacity-80" />
+            <span>Export JSON</span>
+          </button>
+          <button
+            type="button"
+            class="flex w-full items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#0D99FF] hover:text-white"
+            @click="runMenuAction('inspect-json')"
+          >
+            <Code2 class="h-3.5 w-3.5 opacity-80" />
+            <span>Lihat Payload JSON</span>
+          </button>
 
-      <div class="mx-1 h-4 w-px bg-slate-700" />
+          <div class="my-1 border-t border-neutral-700" />
 
-      <button
-        type="button"
-        class="rounded p-1.5 text-slate-300 hover:bg-slate-800"
-        title="Perkecil"
-        @click="emit('zoom-out')"
-      >
-        <ZoomOut class="h-4 w-4" />
-      </button>
-      <span class="w-11 text-center text-xs font-mono text-slate-300">
-        {{ Math.round(zoom * 100) }}%
-      </span>
-      <button
-        type="button"
-        class="rounded p-1.5 text-slate-300 hover:bg-slate-800"
-        title="Perbesar"
-        @click="emit('zoom-in')"
-      >
-        <ZoomIn class="h-4 w-4" />
-      </button>
+          <button
+            type="button"
+            class="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-[#0D99FF] hover:text-white"
+            @click="runMenuAction('open-endpoint')"
+          >
+            <span class="flex items-center gap-2.5 truncate">
+              <Server class="h-3.5 w-3.5 shrink-0 opacity-80" />
+              <span class="truncate">{{ cleanApiHost || 'Endpoint Server' }}</span>
+            </span>
+            <span class="shrink-0 text-[10px] opacity-75">Ubah</span>
+          </button>
+        </div>
+      </div>
 
-      <div class="mx-1 h-4 w-px bg-slate-700" />
+      <div class="mx-1 h-4 w-px bg-neutral-700" />
 
-      <button
-        type="button"
-        class="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition"
-        :class="showGrid ? 'bg-slate-700 text-sky-300' : 'text-slate-300 hover:bg-slate-800'"
-        title="Tampilkan / Sembunyikan Grid 1mm"
-        @click="emit('toggle-grid')"
-      >
-        <Grid3x3 class="h-3.5 w-3.5" />
-        <span class="hidden lg:inline">Grid</span>
-      </button>
-
-      <button
-        type="button"
-        class="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition"
-        :class="previewWithSample ? 'bg-emerald-600 text-white' : 'text-slate-300 hover:bg-slate-800'"
-        title="Toggle Preview Data Sampel vs Placeholder {variabel}"
-        @click="emit('toggle-preview')"
-      >
-        <Eye class="h-3.5 w-3.5" />
-        <span>{{ previewWithSample ? 'Mode Sampel' : 'Mode Variabel' }}</span>
-      </button>
-
-      <button
-        type="button"
-        class="rounded-md p-1.5 text-slate-300 hover:bg-slate-800"
-        title="Lihat Payload JSON DOM/SVG"
-        @click="emit('inspect-json')"
-      >
-        <Code2 class="h-4 w-4" />
-      </button>
-    </div>
-
-    <!-- Right: Endpoint & Account -->
-    <div class="flex items-center gap-2">
-      <button
-        type="button"
-        class="flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-300 hover:border-sky-500"
-        title="Ubah Endpoint API Worklist"
-        @click="emit('open-endpoint')"
-      >
-        <Server class="h-3.5 w-3.5 text-emerald-400" />
-        <span class="hidden xl:inline max-w-44 truncate">{{ apiUrl }}</span>
-      </button>
-
-      <span class="hidden md:inline text-xs text-slate-300">
-        {{ user?.name || user?.username || 'User' }}
+      <span class="hidden lg:inline max-w-36 truncate px-1 text-xs text-neutral-300">
+        {{ displayUserName }}
       </span>
 
       <button
         type="button"
-        class="rounded-md p-1.5 text-slate-300 hover:bg-rose-600/20 hover:text-rose-300"
+        class="flex h-7 w-7 items-center justify-center rounded text-neutral-400 transition-colors hover:bg-neutral-700/70 hover:text-white"
         title="Logout"
         @click="emit('logout')"
       >
-        <LogOut class="h-4 w-4" />
+        <LogOut class="h-3.5 w-3.5" />
       </button>
     </div>
   </header>
